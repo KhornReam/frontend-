@@ -372,8 +372,13 @@ onMounted(() => {
                 <span v-else class="muted-value">General</span>
               </td>
               <td v-if="canEditStudents" class="row-actions">
-                <button class="action-button" type="button" @click="openEditForm(student)">Edit</button>
-                <button class="action-button danger-action" type="button" @click="removeStudent(student)">Delete</button>
+                <details class="row-action-menu">
+                  <summary class="row-action-trigger" :aria-label="`Actions for ${student.name}`" title="More actions"><span></span><span></span><span></span></summary>
+                  <div class="row-action-popover">
+                    <button type="button" @click="openEditForm(student)"><span class="row-action-icon">✎</span>Edit student</button>
+                    <button class="menu-danger" type="button" @click="removeStudent(student)"><span class="row-action-icon">⌫</span>Delete student</button>
+                  </div>
+                </details>
               </td>
               <td v-else class="row-actions">
                 <span class="muted-value">View Only</span>

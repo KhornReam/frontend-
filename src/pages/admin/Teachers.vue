@@ -346,8 +346,13 @@ onMounted(loadTeachers)
                 <span v-else class="muted-value">Not assigned</span>
               </td>
               <td class="row-actions">
-                <button class="action-button" type="button" @click="openEditForm(teacher)">Edit</button>
-                <button class="action-button danger-action" type="button" @click="removeTeacher(teacher)">Delete</button>
+                <details class="row-action-menu">
+                  <summary class="row-action-trigger" :aria-label="`Actions for ${teacher.name}`" title="More actions"><span></span><span></span><span></span></summary>
+                  <div class="row-action-popover">
+                    <button type="button" @click="openEditForm(teacher)"><span class="row-action-icon">✎</span>Edit teacher</button>
+                    <button class="menu-danger" type="button" @click="removeTeacher(teacher)"><span class="row-action-icon">⌫</span>Delete teacher</button>
+                  </div>
+                </details>
               </td>
             </tr>
           </tbody>

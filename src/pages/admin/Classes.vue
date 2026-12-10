@@ -187,8 +187,13 @@ onMounted(loadClasses)
                 <span class="muted-value"> students</span>
               </td>
               <td class="row-actions">
-                <button class="action-button" type="button" @click="openEditForm(schoolClass)">Edit</button>
-                <button class="action-button danger-action" type="button" @click="removeClass(schoolClass)">Delete</button>
+                <details class="row-action-menu">
+                  <summary class="row-action-trigger" :aria-label="`Actions for ${schoolClass.name}`" title="More actions"><span></span><span></span><span></span></summary>
+                  <div class="row-action-popover">
+                    <button type="button" @click="openEditForm(schoolClass)"><span class="row-action-icon">✎</span>Edit class</button>
+                    <button class="menu-danger" type="button" @click="removeClass(schoolClass)"><span class="row-action-icon">⌫</span>Delete class</button>
+                  </div>
+                </details>
               </td>
             </tr>
           </tbody>

@@ -42,7 +42,9 @@ export async function getSubjects() {
   try {
     const response = await api.get('/subjects')
     const list = response.data.data ?? response.data
-    if (Array.isArray(list) && list.length > 0) {
+    if (Array.isArray(list)) {
+      // A successful empty response means the backend has no subjects. Don't
+      // show cached demo/local rows whose IDs may not exist in the database.
       saveLocalSubjects(list)
       return { data: list, fromApi: true }
     }

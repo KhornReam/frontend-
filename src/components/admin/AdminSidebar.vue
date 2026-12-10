@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import {
   getCurrentUser,
   logout,
-  switchRole,
 } from '../../services/authService.js'
 import { getStudentReportForUser } from '../../services/academicReportService.js'
 import { getClasses } from '../../services/classService.js'
@@ -24,7 +23,6 @@ const emit = defineEmits(['toggle-collapse', 'close-mobile'])
 const router = useRouter()
 const currentUser = ref(getCurrentUser())
 const permissions = ref(getRolePermissions())
-const roleMenuOpen = ref(false)
 const liveCounts = ref({ students: '', teachers: '', classes: '', subjects: '' })
 const blockedEmailCount = ref(getBlockedEmails().length)
 const unreadAlertCount = ref(getUnreadSecurityAlertsCount())
@@ -172,13 +170,6 @@ const managementNavigation = computed(() => {
     { label: 'Settings', to: '/settings', icon: 'settings' },
   ]
 })
-
-function handleRoleSwitch(roleKey) {
-  switchRole(roleKey)
-  roleMenuOpen.value = false
-  refreshAuthState()
-  router.push('/')
-}
 
 function signOut() {
   logout()
@@ -375,52 +366,8 @@ function signOut() {
       </template>
     </nav>
 
-    <!-- Role Switcher Popover (when open) -->
-    <div v-if="roleMenuOpen" class="role-popover">
-      <div class="popover-header">
-        <span>Simulate Role Access</span>
-        <button class="popover-close" @click="roleMenuOpen = false">✕</button>
-      </div>
-      <button
-        type="button"
-        class="popover-item"
-        :class="{ active: currentUser.role === 'admin' }"
-        @click="handleRoleSwitch('admin')"
-      >
-        <span class="role-dot dot-admin"></span>
-        <div>
-          <strong>Super Administrator</strong>
-          <small>Dr. Alexander Vance (Full Control)</small>
-        </div>
-      </button>
-      <button
-        type="button"
-        class="popover-item"
-        :class="{ active: currentUser.role === 'teacher' }"
-        @click="handleRoleSwitch('teacher')"
-      >
-        <span class="role-dot dot-teacher"></span>
-        <div>
-          <strong>Teacher (Faculty)</strong>
-          <small>Maya Patel (Role Permissions Matrix)</small>
-        </div>
-      </button>
-      <button
-        type="button"
-        class="popover-item"
-        :class="{ active: currentUser.role === 'student' }"
-        @click="handleRoleSwitch('student')"
-      >
-        <span class="role-dot dot-student"></span>
-        <div>
-          <strong>Student Account</strong>
-          <small>Olivia Martin (Student Portal)</small>
-        </div>
-      </button>
-    </div>
-
     <!-- Bottom User Profile Card -->
-    <div class="sidebar-bottom animated-bottom" @click="roleMenuOpen = !roleMenuOpen">
+    <div class="sidebar-bottom animated-bottom">
       <div class="profile-avatar-wrapper">
         <div
           class="profile-avatar animated-avatar"
@@ -521,89 +468,8 @@ function signOut() {
 }
 
 .sidebar-bottom {
-  cursor: pointer;
+  cursor: default;
 }
-
-.role-popover {
-  position: absolute;
-  bottom: 74px;
-  left: 12px;
-  right: 12px;
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 12px;
-  padding: 8px;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.5);
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.popover-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 4px 8px 6px;
-  border-bottom: 1px solid #334155;
-  font-size: 11px;
-  font-weight: 700;
-  color: #94a3b8;
-  text-transform: uppercase;
-}
-
-.popover-close {
-  background: transparent;
-  border: none;
-  color: #94a3b8;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.popover-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: #f1f5f9;
-  text-align: left;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.popover-item:hover {
-  background: #334155;
-}
-
-.popover-item.active {
-  background: rgba(99, 102, 241, 0.25);
-  border: 1px solid #6366f1;
-}
-
-.popover-item strong {
-  display: block;
-  font-size: 12.5px;
-}
-
-.popover-item small {
-  display: block;
-  font-size: 10.5px;
-  color: #94a3b8;
-}
-
-.role-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dot-admin { background: #8b5cf6; }
-.dot-teacher { background: #3b82f6; }
-.dot-student { background: #10b981; }
 
 .animated-bottom {
   transition: background-color 0.25s ease;
@@ -710,12 +576,6 @@ function signOut() {
   justify-content: center;
   padding: 14px 10px;
   gap: 10px;
-}
-
-.admin-sidebar.is-collapsed .role-popover {
-  left: 84px;
-  right: auto;
-  width: 230px;
 }
 
 .animated-signout:hover {

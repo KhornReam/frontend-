@@ -50,6 +50,13 @@ export const DEFAULT_PERMISSIONS = {
       enabled: true,
       category: 'Academic',
     },
+    view_curriculum: {
+      key: 'view_curriculum',
+      label: 'View Curriculum & Lead Teacher Assignments',
+      description: 'Allows teachers to view the curriculum subject list and assigned lead teachers. Subject changes remain admin-only.',
+      enabled: true,
+      category: 'Academic',
+    },
   },
   student: {
     view_grades: {

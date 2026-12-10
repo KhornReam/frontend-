@@ -6,8 +6,6 @@ import {
   deleteUserAccount,
   getAllUsers,
   getCurrentUser,
-  impersonateUser,
-  switchRole,
   syncUsersWithDirectories,
   toggleUserAccountStatus,
   updateUserAccount,
@@ -445,14 +443,6 @@ function handleToggleStatus(user) {
   }
 }
 
-function handlePreviewAsUser(user) {
-  impersonateUser(user)
-  activeUser.value = getCurrentUser()
-  viewModalOpen.value = false
-  showNotification(`Now previewing system as ${user.name} (${user.roleLabel}).`)
-  router.push('/')
-}
-
 // Permission Matrix Handlers
 function handlePermissionToggle(role, key) {
   const newState = togglePermission(role, key)
@@ -481,12 +471,6 @@ function handleResetPermissions() {
 function handleSaveAllPermissions() {
   saveRolePermissions(permissions.value)
   showNotification('Permission policy saved and enforced across the entire system.')
-}
-
-function handleRoleSimulation(roleKey) {
-  const newAccount = switchRole(roleKey)
-  activeUser.value = newAccount
-  showNotification(`Previewing portal as ${newAccount.name} (${newAccount.roleLabel}).`)
 }
 
 onMounted(() => {
@@ -611,10 +595,10 @@ onUnmounted(() => {
       </div>
     </Transition>
 
-    <!-- Sleek Live Role Preview Control Bar -->
+    <!-- Role-Locked Session Identity Bar -->
     <div class="role-preview-bar">
       <div class="preview-left">
-        <span class="preview-caption">Active Session Preview</span>
+        <span class="preview-caption">Authenticated Administrator</span>
         <div class="active-identity-pill" :class="'pill-' + activeUser.role">
           <span class="identity-avatar-dot" :class="'dot-bg-' + activeUser.role">{{ activeUser.avatar }}</span>
           <strong class="identity-name">{{ activeUser.name }}</strong>
@@ -624,46 +608,13 @@ onUnmounted(() => {
       </div>
 
       <div class="preview-right">
-        <span class="preview-caption">Switch View</span>
-        <div class="segmented-role-control" role="group" aria-label="Switch active role preview">
-          <button
-            type="button"
-            class="seg-role-btn"
-            :class="{ active: activeUser.role === 'admin' }"
-            @click="handleRoleSimulation('admin')"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            </svg>
-            <span>Administrator</span>
-          </button>
-
-          <button
-            type="button"
-            class="seg-role-btn"
-            :class="{ active: activeUser.role === 'teacher' }"
-            @click="handleRoleSimulation('teacher')"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
-              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
-            </svg>
-            <span>Teacher</span>
-          </button>
-
-          <button
-            type="button"
-            class="seg-role-btn"
-            :class="{ active: activeUser.role === 'student' }"
-            @click="handleRoleSimulation('student')"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
-              <path d="M6 12v5c3 3 9 3 12 0v-5"/>
-            </svg>
-            <span>Student</span>
-          </button>
-        </div>
+        <span class="session-locked-badge">
+          <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          Protected Session • Encrypted Role Isolation
+        </span>
       </div>
     </div>
 
@@ -940,20 +891,25 @@ onUnmounted(() => {
                 </td>
                 <td style="text-align: right;">
                   <div class="row-actions">
-                    <button class="action-button" type="button" title="View full account & credentials" @click="openViewModal(user)">
-                      View
-                    </button>
-                    <button class="action-button" type="button" title="Edit user, assignment & password" @click="openEditModal(user)">
-                      Edit
-                    </button>
-                    <button
-                      class="action-button danger-action"
-                      type="button"
-                      title="Delete user account"
-                      @click="handleDeleteUser(user)"
-                    >
-                      Delete
-                    </button>
+                    <details class="row-action-menu">
+                      <summary class="row-action-trigger" :aria-label="`Actions for ${user.name}`" title="More actions">
+                        <span></span><span></span><span></span>
+                      </summary>
+                      <div class="row-action-popover">
+                        <button type="button" @click="openViewModal(user)">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                          View details
+                        </button>
+                        <button type="button" @click="openEditModal(user)">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+                          Edit account
+                        </button>
+                        <button class="menu-danger" type="button" @click="handleDeleteUser(user)">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
+                          Delete account
+                        </button>
+                      </div>
+                    </details>
                   </div>
                 </td>
               </tr>
@@ -1414,9 +1370,9 @@ onUnmounted(() => {
           <button
             class="primary-button"
             type="button"
-            @click="handlePreviewAsUser(viewingUser)"
+            @click="viewModalOpen = false"
           >
-            Login / Preview as {{ viewingUser.name.split(' ')[0] }}
+            Close
           </button>
         </footer>
       </div>
@@ -1694,6 +1650,23 @@ onUnmounted(() => {
 .identity-role-label {
   font-size: 12px;
   font-weight: 600;
+}
+
+.session-locked-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+.session-locked-badge svg {
+  color: #10b981;
 }
 
 /* Segmented Role Switcher */
@@ -2021,7 +1994,101 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+}
+
+.row-action-menu {
+  position: relative;
+  text-align: left;
+}
+
+.row-action-trigger {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fff;
+  color: #64748b;
+  cursor: pointer;
+  list-style: none;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.row-action-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.row-action-trigger::marker {
+  content: '';
+}
+
+.row-action-trigger span {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.row-action-trigger:hover,
+.row-action-menu[open] .row-action-trigger {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.07);
+}
+
+.row-action-trigger:focus-visible,
+.row-action-popover button:focus-visible {
+  outline: 3px solid rgba(59, 130, 246, 0.25);
+  outline-offset: 2px;
+}
+
+.row-action-popover {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 7px);
+  right: 0;
+  width: 184px;
+  padding: 5px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+}
+
+.row-action-popover button {
+  width: 100%;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #334155;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-action-popover button:hover {
+  background: #f1f5f9;
+}
+
+.row-action-popover button.menu-danger {
+  margin-top: 4px;
+  border-top: 1px solid #f1f5f9;
+  border-radius: 0 0 8px 8px;
+  color: #dc2626;
+}
+
+.row-action-popover button.menu-danger:hover {
+  background: #fef2f2;
 }
 
 /* Dual-Column Governance Matrix */

@@ -476,6 +476,18 @@ export function getCurrentUser() {
   } catch {
     // fallback
   }
+  // When not signed in, do not default to admin. Return a safe guest role.
+  if (!isAuthenticated()) {
+    return {
+      id: 0,
+      name: 'Guest User',
+      email: '',
+      role: 'guest',
+      roleLabel: 'Guest',
+      avatar: 'GU',
+      status: 'Inactive',
+    }
+  }
   return DEMO_ACCOUNTS.admin
 }
 
@@ -571,22 +583,13 @@ export function login(emailInput, passwordInput) {
   }
 }
 
-export function switchRole(roleKey) {
-  const accounts = getAllUsers()
-  const found = accounts.find((u) => u.role === roleKey && u.status === 'Active')
-  const account = found || DEMO_ACCOUNTS[roleKey]
-  if (account) {
-    setCurrentUser(account)
-    return account
-  }
+export function switchRole() {
+  console.warn('Security Alert: Dynamic role switching is disabled. Each account strictly runs alone with its own verified role.')
   return getCurrentUser()
 }
 
-export function impersonateUser(user) {
-  if (user) {
-    setCurrentUser(user)
-    return user
-  }
+export function impersonateUser() {
+  console.warn('Security Alert: Impersonation is disabled to protect session integrity and role isolation.')
   return getCurrentUser()
 }
 

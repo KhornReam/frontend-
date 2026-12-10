@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getCurrentUser, logout, switchRole } from '../../services/authService.js'
+import { getCurrentUser, logout } from '../../services/authService.js'
 import {
   formatRelativeTime,
   getBlockedEmails,
@@ -120,25 +120,29 @@ const commandPaletteOpen = ref(false)
 const commandSearch = ref('')
 
 const searchItems = [
-  { name: 'Dashboard Overview', category: 'Navigation', route: '/' },
-  { name: 'Students Directory', category: 'Records', route: '/students' },
-  { name: 'Add New Student', category: 'Action', route: '/students' },
-  { name: 'Teachers & Faculty', category: 'Records', route: '/teachers' },
-  { name: 'Add New Teacher', category: 'Action', route: '/teachers' },
-  { name: 'Class Sections', category: 'Academic', route: '/classes' },
-  { name: 'Subjects & Curriculum', category: 'Academic', route: '/subjects' },
-  { name: 'Attendance Roll Call', category: 'Tracking', route: '/attendance' },
-  { name: 'School Automations', category: 'System', route: '/automations' },
-  { name: 'Exams & Gradebook', category: 'Academic', route: '/exams-scores' },
-  { name: 'Users & Roles Management', category: 'Access', route: '/users-roles' },
-  { name: 'User Login & Security Monitor', category: 'Security', route: '/user-login' },
-  { name: 'System Settings', category: 'System', route: '/settings' },
+  { name: 'Dashboard Overview', category: 'Navigation', route: '/', roles: ['admin', 'teacher', 'student'] },
+  { name: 'Students Directory', category: 'Records', route: '/students', roles: ['admin', 'teacher'] },
+  { name: 'Add New Student', category: 'Action', route: '/students', roles: ['admin'] },
+  { name: 'Teachers & Faculty', category: 'Records', route: '/teachers', roles: ['admin'] },
+  { name: 'Add New Teacher', category: 'Action', route: '/teachers', roles: ['admin'] },
+  { name: 'Class Sections', category: 'Academic', route: '/classes', roles: ['admin', 'teacher'] },
+  { name: 'Subjects & Curriculum', category: 'Academic', route: '/subjects', roles: ['admin', 'teacher', 'student'] },
+  { name: 'Attendance Roll Call', category: 'Tracking', route: '/attendance', roles: ['admin', 'teacher', 'student'] },
+  { name: 'School Automations', category: 'System', route: '/automations', roles: ['admin'] },
+  { name: 'Exams & Gradebook', category: 'Academic', route: '/exams-scores', roles: ['admin', 'teacher'] },
+  { name: 'Users & Roles Management', category: 'Access', route: '/users-roles', roles: ['admin'] },
+  { name: 'User Login & Security Monitor', category: 'Security', route: '/user-login', roles: ['admin'] },
+  { name: 'System Settings', category: 'System', route: '/settings', roles: ['admin'] },
+  { name: 'My Grades & Transcripts', category: 'Academic', route: '/reports', roles: ['student'] },
+  { name: 'Academic Reports & Exports', category: 'Academic', route: '/reports', roles: ['admin', 'teacher'] },
 ]
 
 const filteredSearchItems = computed(() => {
   const q = commandSearch.value.trim().toLowerCase()
-  if (!q) return searchItems.slice(0, 8)
-  return searchItems.filter((item) =>
+  const role = currentUser.value?.role || 'student'
+  const accessible = searchItems.filter((item) => !item.roles || item.roles.includes(role))
+  if (!q) return accessible.slice(0, 8)
+  return accessible.filter((item) =>
     item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q),
   )
 })
@@ -187,13 +191,6 @@ function handleKeyDown(e) {
 function signOut() {
   logout()
   router.push('/login')
-}
-
-function handleQuickRoleSwitch(roleKey) {
-  switchRole(roleKey)
-  updateAuth()
-  profileMenuOpen.value = false
-  router.push('/')
 }
 
 onMounted(() => {
@@ -478,56 +475,110 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Switch Role Simulation -->
-          <div class="sim-role-section">
-            <span class="sim-role-header">Quick Role Preview:</span>
-            <div class="sim-buttons-col">
-              <button
-                type="button"
-                class="role-switch-btn"
-                :class="{ active: currentUser.role === 'admin' }"
-                @click="handleQuickRoleSwitch('admin')"
-              >
-                <span class="role-mini-dot dot-admin"></span>
-                <span>Super Administrator</span>
-              </button>
-              <button
-                type="button"
-                class="role-switch-btn"
-                :class="{ active: currentUser.role === 'teacher' }"
-                @click="handleQuickRoleSwitch('teacher')"
-              >
-                <span class="role-mini-dot dot-teacher"></span>
-                <span>Teacher (Maya Patel)</span>
-              </button>
-              <button
-                type="button"
-                class="role-switch-btn"
-                :class="{ active: currentUser.role === 'student' }"
-                @click="handleQuickRoleSwitch('student')"
-              >
-                <span class="role-mini-dot dot-student"></span>
-                <span>Student (Olivia Martin)</span>
-              </button>
-            </div>
+          <!-- Verified Role & Security Encrypted Status -->
+          <div class="profile-role-status-row">
+            <span class="security-lock-badge" :class="'badge-' + currentUser.role">
+              <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <span>Protected Session • {{ currentUser.roleLabel }}</span>
+            </span>
           </div>
 
-          <div v-if="currentUser.role === 'admin'" class="profile-menu-links">
-            <button type="button" class="dropdown-item" @click="navigateTo('/users-roles')">
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-                <circle cx="12" cy="7" r="4"/>
-              </svg>
-              <span>User & Role Permissions</span>
-            </button>
+          <div class="profile-menu-links">
+            <!-- Super Administrator Links -->
+            <template v-if="currentUser.role === 'admin'">
+              <button type="button" class="dropdown-item" @click="navigateTo('/users-roles')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                  <circle cx="12" cy="7" r="4"/>
+                </svg>
+                <span>Users & Role Permissions</span>
+              </button>
 
-            <button type="button" class="dropdown-item" @click="navigateTo('/settings')">
-              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="3"/>
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-              </svg>
-              <span>System Settings</span>
-            </button>
+              <button type="button" class="dropdown-item" @click="navigateTo('/user-login')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                  <polyline points="10 17 15 12 10 7"/>
+                  <line x1="15" y1="12" x2="3" y2="12"/>
+                </svg>
+                <span>User Login Monitor</span>
+              </button>
+
+              <button type="button" class="dropdown-item" @click="navigateTo('/settings')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+                <span>System Settings</span>
+              </button>
+            </template>
+
+            <!-- Faculty Teacher Links -->
+            <template v-else-if="currentUser.role === 'teacher'">
+              <button type="button" class="dropdown-item" @click="navigateTo('/')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1"/>
+                  <rect x="14" y="3" width="7" height="7" rx="1"/>
+                  <rect x="14" y="14" width="7" height="7" rx="1"/>
+                  <rect x="3" y="14" width="7" height="7" rx="1"/>
+                </svg>
+                <span>Faculty Workspace</span>
+              </button>
+
+              <button type="button" class="dropdown-item" @click="navigateTo('/attendance')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                  <line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/>
+                  <line x1="3" y1="10" x2="21" y2="10"/>
+                  <path d="m9 16 2 2 4-4"/>
+                </svg>
+                <span>Daily Attendance</span>
+              </button>
+
+              <button type="button" class="dropdown-item" @click="navigateTo('/exams-scores')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="8" r="6"/>
+                  <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
+                </svg>
+                <span>Exams & Gradebook</span>
+              </button>
+            </template>
+
+            <!-- Student Links -->
+            <template v-else-if="currentUser.role === 'student'">
+              <button type="button" class="dropdown-item" @click="navigateTo('/')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1"/>
+                  <rect x="14" y="3" width="7" height="7" rx="1"/>
+                  <rect x="14" y="14" width="7" height="7" rx="1"/>
+                  <rect x="3" y="14" width="7" height="7" rx="1"/>
+                </svg>
+                <span>My Overview</span>
+              </button>
+
+              <button type="button" class="dropdown-item" @click="navigateTo('/reports')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="18" y1="20" x2="18" y2="10"/>
+                  <line x1="12" y1="20" x2="12" y2="4"/>
+                  <line x1="6" y1="20" x2="6" y2="14"/>
+                </svg>
+                <span>My Grades & Transcripts</span>
+              </button>
+
+              <button type="button" class="dropdown-item" @click="navigateTo('/attendance')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                  <line x1="16" y1="2" x2="16" y2="6"/>
+                  <line x1="8" y1="2" x2="8" y2="6"/>
+                  <line x1="3" y1="10" x2="21" y2="10"/>
+                  <path d="m9 16 2 2 4-4"/>
+                </svg>
+                <span>My Attendance Record</span>
+              </button>
+            </template>
           </div>
 
           <div class="dropdown-footer">
@@ -1321,67 +1372,41 @@ onUnmounted(() => {
   color: var(--color-primary);
 }
 
-.sim-role-section {
-  padding: 10px 14px;
+.profile-role-status-row {
+  padding: 8px 14px 10px;
   background-color: var(--color-surface-subtle);
   border-bottom: 1px solid var(--color-border);
 }
 
-.sim-role-header {
-  display: block;
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  letter-spacing: 0.5px;
-  margin-bottom: 6px;
-}
-
-.sim-buttons-col {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.role-switch-btn {
-  display: flex;
+.security-lock-badge {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 6px 10px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: var(--radius-md);
+  font-size: 11px;
+  font-weight: 700;
   border: 1px solid transparent;
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  text-align: left;
-  transition: all 0.15s ease;
 }
 
-.role-switch-btn:hover {
-  background-color: var(--color-surface-hover);
-  color: var(--color-text);
+.security-lock-badge.badge-admin {
+  background: #f5f3ff;
+  border-color: #ddd6fe;
+  color: #6d28d9;
 }
 
-.role-switch-btn.active {
-  background-color: #ffffff;
-  color: var(--color-primary);
-  border-color: var(--color-border);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+.security-lock-badge.badge-teacher {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
 }
 
-.role-mini-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
+.security-lock-badge.badge-student {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
 }
-
-.dot-admin { background: #8b5cf6; }
-.dot-teacher { background: #3b82f6; }
-.dot-student { background: #10b981; }
 
 .avatar-admin { background: #8b5cf6 !important; color: white !important; }
 .avatar-teacher { background: #3b82f6 !important; color: white !important; }

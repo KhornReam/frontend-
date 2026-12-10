@@ -810,12 +810,13 @@ onUnmounted(() => {
               </td>
 
               <td v-if="canEditAttendance" class="row-actions">
-                <button class="action-button" type="button" @click="openEditModal(record)">
-                  Edit
-                </button>
-                <button class="action-button danger-action" type="button" @click="removeRecord(record)">
-                  Delete
-                </button>
+                <details class="row-action-menu">
+                  <summary class="row-action-trigger" :aria-label="`Actions for ${record.student_name}`" title="More actions"><span></span><span></span><span></span></summary>
+                  <div class="row-action-popover">
+                    <button type="button" @click="openEditModal(record)"><span class="row-action-icon">✎</span>Edit attendance</button>
+                    <button class="menu-danger" type="button" @click="removeRecord(record)"><span class="row-action-icon">⌫</span>Delete record</button>
+                  </div>
+                </details>
               </td>
             </tr>
           </tbody>

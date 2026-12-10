@@ -119,6 +119,7 @@ router.beforeEach((to) => {
       if (user.role === 'student' && !hasPermission('student', 'view_grades')) return '/'
     }
     if (to.path === '/subjects') {
+      if (user.role === 'teacher' && !hasPermission('teacher', 'view_curriculum')) return '/'
       if (user.role === 'student' && !hasPermission('student', 'view_curriculum')) return '/'
     }
   }

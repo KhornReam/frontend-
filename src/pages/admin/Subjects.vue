@@ -2,7 +2,10 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { createSubject, deleteSubject, getSubjects, updateSubject } from '../../services/subjectService.js'
 import { getTeachers } from '../../services/teacherService.js'
+import { getCurrentUser } from '../../services/authService.js'
 
+const currentUser = ref(getCurrentUser())
+const canManageSubjects = computed(() => currentUser.value?.role === 'admin')
 const subjects = ref([])
 const teachers = ref([])
 const search = ref('')
@@ -18,7 +21,7 @@ const form = reactive({
   name: '',
   code: '',
   grade: 'Grades 10-12',
-  teacher: '',
+  teacher: 'Unassigned',
   credits: '3',
   description: '',
 })
@@ -84,12 +87,13 @@ async function loadTeachers() {
 }
 
 function openCreateForm() {
+  if (!canManageSubjects.value) return
   editingId.value = null
   Object.assign(form, {
     name: '',
     code: '',
     grade: 'Grades 10-12',
-    teacher: '',
+    teacher: 'Unassigned',
     credits: '3',
     description: '',
   })
@@ -98,12 +102,13 @@ function openCreateForm() {
 }
 
 function openEditForm(subject) {
+  if (!canManageSubjects.value) return
   editingId.value = subject.id
   Object.assign(form, {
     name: subject.name,
     code: subject.code,
     grade: subject.grade || 'Grades 10-12',
-    teacher: subject.teacher || '',
+    teacher: subject.teacher || 'Unassigned',
     credits: subject.credits || '3',
     description: subject.description || '',
   })
@@ -112,6 +117,7 @@ function openEditForm(subject) {
 }
 
 async function saveSubject() {
+  if (!canManageSubjects.value) return
   saving.value = true
   formError.value = ''
 
@@ -142,6 +148,7 @@ async function saveSubject() {
 }
 
 async function removeSubject(subject) {
+  if (!canManageSubjects.value) return
   if (!window.confirm(`Delete subject "${subject.name}" (${subject.code})? This action cannot be undone.`)) {
     return
   }
@@ -180,7 +187,7 @@ onMounted(() => {
         <h1>Subjects & Courses</h1>
         <p class="page-description">Create, update, and manage school subjects, curriculum codes, and faculty leads.</p>
       </div>
-      <button class="primary-button" type="button" @click="openCreateForm">
+      <button v-if="canManageSubjects" class="primary-button" type="button" @click="openCreateForm">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
           <line x1="12" y1="5" x2="12" y2="19"/>
           <line x1="5" y1="12" x2="19" y2="12"/>
@@ -249,7 +256,7 @@ onMounted(() => {
       <div class="records-toolbar">
         <div>
           <h2>Curriculum Subject List</h2>
-          <p>Search, create, update, or remove subjects</p>
+          <p>{{ canManageSubjects ? 'Search, create, update, or remove subjects' : 'Browse curriculum subjects and assigned lead teachers' }}</p>
         </div>
         <div class="search-box">
           <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -282,7 +289,7 @@ onMounted(() => {
         </div>
         <strong>{{ search ? 'No subjects match your search' : 'No subjects registered yet' }}</strong>
         <p>{{ search ? 'Try a different search term or clear the filter.' : 'Add your first subject to organize the curriculum.' }}</p>
-        <button v-if="!search" class="secondary-button" type="button" @click="openCreateForm">Add your first subject</button>
+        <button v-if="!search && canManageSubjects" class="secondary-button" type="button" @click="openCreateForm">Add your first subject</button>
       </div>
 
       <div v-else class="table-scroll">
@@ -293,7 +300,7 @@ onMounted(() => {
               <th>GRADE LEVEL</th>
               <th>LEAD TEACHER</th>
               <th>CREDITS</th>
-              <th class="actions-heading">ACTIONS</th>
+              <th v-if="canManageSubjects" class="actions-heading">ACTIONS</th>
             </tr>
           </thead>
           <tbody>
@@ -328,13 +335,14 @@ onMounted(() => {
               <td>
                 <span class="credits-badge">{{ subject.credits || '3' }} Credits</span>
               </td>
-              <td class="row-actions">
-                <button class="action-button" type="button" title="Edit subject" @click="openEditForm(subject)">
-                  Edit
-                </button>
-                <button class="action-button danger-action" type="button" title="Delete subject" @click="removeSubject(subject)">
-                  Delete
-                </button>
+              <td v-if="canManageSubjects" class="row-actions">
+                <details class="row-action-menu">
+                  <summary class="row-action-trigger" :aria-label="`Actions for ${subject.name}`" title="More actions"><span></span><span></span><span></span></summary>
+                  <div class="row-action-popover">
+                    <button type="button" @click="openEditForm(subject)"><span class="row-action-icon">✎</span>Edit subject</button>
+                    <button class="menu-danger" type="button" @click="removeSubject(subject)"><span class="row-action-icon">⌫</span>Delete subject</button>
+                  </div>
+                </details>
               </td>
             </tr>
           </tbody>
@@ -347,7 +355,7 @@ onMounted(() => {
     </div>
 
     <!-- Create / Edit Modal -->
-    <div v-if="modalOpen" class="modal-backdrop" @click.self="modalOpen = false">
+    <div v-if="modalOpen && canManageSubjects" class="modal-backdrop" @click.self="modalOpen = false">
       <section class="student-modal" role="dialog" aria-modal="true" aria-labelledby="subject-modal-title">
         <div class="modal-heading">
           <div>
@@ -388,15 +396,21 @@ onMounted(() => {
 
           <label>
             Lead Teacher
-            <input
-              v-model="form.teacher"
-              list="teacher-suggestions"
-              placeholder="Select or enter teacher name (e.g. Dr. Arthur Pendelton)"
-            />
-            <datalist id="teacher-suggestions">
-              <option v-for="t in teachers" :key="t.id" :value="t.name">{{ t.name }} ({{ t.specialization || 'Faculty' }})</option>
+            <select v-model="form.teacher" required>
               <option value="Unassigned">Unassigned</option>
-            </datalist>
+              <option
+                v-if="editingId && form.teacher !== 'Unassigned' && !teachers.some((teacher) => teacher.name === form.teacher)"
+                :value="form.teacher"
+              >
+                {{ form.teacher }} (current assignment)
+              </option>
+              <option v-for="teacher in teachers" :key="teacher.id" :value="teacher.name">
+                {{ teacher.name }}{{ teacher.specialization ? ` · ${teacher.specialization}` : '' }}
+              </option>
+            </select>
+            <small class="field-help">
+              {{ teachers.length ? 'Choose a teacher from the faculty directory. You can change this assignment any time.' : 'No teachers are available yet. Add a teacher in the Teachers page first.' }}
+            </small>
           </label>
 
           <label>
@@ -628,6 +642,15 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 1.3fr 1fr;
   gap: 14px;
+}
+
+.field-help {
+  display: block;
+  margin-top: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
 }
 
 .modal-textarea {
