@@ -19,6 +19,17 @@ export default defineConfig({
     host: true,
     port: 5143,
     strictPort: true,
+    hmr: {
+      protocol: 'wss',
+      host: '127.0.0.1',
+      clientPort: 443,
+    },
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_PROXY_TARGET || 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
     watch: {
       usePolling: true,
     },

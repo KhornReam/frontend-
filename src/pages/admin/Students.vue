@@ -3,11 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { getClasses } from '../../services/classService.js'
 import { createStudent, deleteStudent, getStudents, updateStudent } from '../../services/studentService.js'
 import {
-  findLinkedUser,
   getCurrentUser,
-  removeLinkedUser,
-  syncUsersWithDirectories,
-  upsertLinkedUser,
 } from '../../services/authService.js'
 import { hasPermission } from '../../services/permissionService.js'
 
@@ -27,9 +23,8 @@ const pageError = ref('')
 const formError = ref('')
 const modalOpen = ref(false)
 const editingId = ref(null)
-const editingPreviousEmail = ref('')
 const classOptions = ref([])
-const form = reactive({ name: '', email: '', gender: 'Male', password: 'student123', course: '', school_class_id: '' })
+const form = reactive({ name: '', email: '', gender: 'Male', course: '', school_class_id: '' })
 
 const STUDENT_GENDER_KEY = 'sms_student_genders'
 
@@ -86,7 +81,6 @@ async function loadStudents() {
     const response = await getStudents()
     students.value = response.data
     // Automatically keep Users & Roles directory synchronized with live Students
-    syncUsersWithDirectories({ students: students.value })
   } catch (error) {
     pageError.value = messageFor(error)
   } finally {
@@ -105,21 +99,17 @@ async function loadClasses() {
 
 function openCreateForm() {
   editingId.value = null
-  editingPreviousEmail.value = ''
-  Object.assign(form, { name: '', email: '', gender: 'Male', password: 'student123', course: '', school_class_id: '' })
+  Object.assign(form, { name: '', email: '', gender: 'Male', course: '', school_class_id: '' })
   formError.value = ''
   modalOpen.value = true
 }
 
 function openEditForm(student) {
   editingId.value = student.id
-  editingPreviousEmail.value = student.email || ''
-  const linked = findLinkedUser({ role: 'student', linkedId: student.id, email: student.email })
   Object.assign(form, {
     name: student.name,
     email: student.email,
     gender: resolveStudentGender(student) || 'Male',
-    password: linked?.password || 'student123',
     course: student.course || '',
     school_class_id: student.school_class_id || '',
   })
@@ -139,9 +129,6 @@ async function saveStudent() {
     school_class_id: form.school_class_id || null,
   }
 
-  const matchedClass = classOptions.value.find((c) => c.id == form.school_class_id)
-  const assignedDept = matchedClass?.name || payload.course || 'Grade 10 - A'
-
   try {
     let savedId = editingId.value
     if (editingId.value) {
@@ -154,17 +141,6 @@ async function saveStudent() {
     saveStudentGenderLocal(payload.email, payload.gender)
     if (savedId) saveStudentGenderLocal(savedId, payload.gender)
 
-    // Sync login account & password into Users & Roles
-    upsertLinkedUser({
-      role: 'student',
-      linkedId: savedId,
-      name: payload.name,
-      email: payload.email,
-      password: form.password.trim() || 'student123',
-      department: assignedDept,
-      previousEmail: editingPreviousEmail.value,
-    })
-
     modalOpen.value = false
     await loadStudents()
   } catch (error) {
@@ -175,12 +151,11 @@ async function saveStudent() {
 }
 
 async function removeStudent(student) {
-  if (!window.confirm(`Delete ${student.name}? This will also remove their portal login account.`)) return
+  if (!window.confirm(`Delete ${student.name}?`)) return
   pageError.value = ''
   try {
     await deleteStudent(student.id)
     students.value = students.value.filter((item) => item.id !== student.id)
-    removeLinkedUser({ role: 'student', linkedId: student.id, email: student.email })
   } catch (error) {
     pageError.value = messageFor(error)
   }
@@ -404,7 +379,7 @@ onMounted(() => {
           <button class="close-button" type="button" aria-label="Close" @click="modalOpen = false">✕</button>
         </div>
 
-        <p class="modal-description">Enter student profile details and portal login password (automatically synced with Users & Roles).</p>
+        <p class="modal-description">Enter the student's directory details.</p>
 
         <form class="student-fields" @submit.prevent="saveStudent">
           <div class="field-row">
@@ -450,14 +425,10 @@ onMounted(() => {
 
           <div class="field-row">
             <label>
-              Email Address (Portal Login)
+              Email Address
               <input v-model="form.email" required type="email" maxlength="255" placeholder="alex@school.edu" />
             </label>
 
-            <label>
-              Portal Login Password
-              <input v-model="form.password" required maxlength="100" placeholder="e.g. student123" />
-            </label>
           </div>
 
           <div class="field-row">

@@ -11,7 +11,7 @@ import {
   updateAttendance,
 } from '../../services/attendanceService.js'
 import { exportToExcel, exportToPdf } from '../../utils/exportUtils.js'
-import { getCurrentUser } from '../../services/authService.js'
+import { getCurrentUser, isAuthenticated } from '../../services/authService.js'
 import { hasPermission } from '../../services/permissionService.js'
 
 const currentUser = ref(getCurrentUser())
@@ -413,11 +413,15 @@ function exportAttendancePdf() {
 
 onMounted(() => {
   loadData()
-  window.addEventListener('sms-auth-changed', loadData)
+  window.addEventListener('sms-auth-changed', handleAuthChange)
 })
 
+function handleAuthChange() {
+  if (isAuthenticated()) loadData()
+}
+
 onUnmounted(() => {
-  window.removeEventListener('sms-auth-changed', loadData)
+  window.removeEventListener('sms-auth-changed', handleAuthChange)
 })
 </script>
 

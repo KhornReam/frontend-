@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { getCurrentUser } from '../../services/authService.js'
+import { clearServerLoginActivity, getServerLoginActivity } from '../../services/loginActivityService.js'
 import {
   clearLoginHistory,
   clearResolvedSecurityAlerts,
@@ -17,6 +18,7 @@ import {
 
 const currentUser = ref(getCurrentUser())
 const loginHistory = ref([])
+const serverLoginHistory = ref([])
 const blockedEmails = ref([])
 const securityAlerts = ref([])
 
@@ -24,6 +26,7 @@ const activeFilter = ref('all') // 'all' | 'success' | 'failed' | 'blocked'
 const roleFilter = ref('all') // 'all' | 'admin' | 'teacher' | 'student' | 'unknown'
 const searchQuery = ref('')
 const toastMessage = ref('')
+let loginActivityTimer
 
 function showToast(msg) {
   toastMessage.value = msg
@@ -34,9 +37,19 @@ function showToast(msg) {
 
 function refreshData() {
   currentUser.value = getCurrentUser()
-  loginHistory.value = getLoginHistory()
+  loginHistory.value = [...serverLoginHistory.value, ...getLoginHistory()]
+    .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
   blockedEmails.value = getBlockedEmails()
   securityAlerts.value = getSecurityAlerts()
+}
+
+async function refreshServerLoginHistory() {
+  try {
+    serverLoginHistory.value = await getServerLoginActivity()
+    refreshData()
+  } catch (error) {
+    showToast(error.response?.data?.message || 'Could not load server login activity.')
+  }
 }
 
 // KPI Computeds
@@ -75,7 +88,7 @@ const filteredHistory = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   if (q) {
     list = list.filter((i) =>
-      [i.name, i.email, i.roleLabel, i.reason, i.deviceLabel, i.status]
+      [i.name, i.email, i.roleLabel, i.reason, i.deviceLabel, i.ipAddress, i.status]
         .some((val) => val?.toLowerCase().includes(q)),
     )
   }
@@ -128,24 +141,31 @@ function handleDismissAlert(id) {
   refreshData()
 }
 
-function handleClearHistory() {
+async function handleClearHistory() {
   if (!window.confirm('Clear all recorded user login history logs? Blocked emails will remain protected.')) return
-  clearLoginHistory()
-  refreshData()
-  showToast('User login history log cleared.')
+  try {
+    await clearServerLoginActivity()
+    serverLoginHistory.value = []
+    clearLoginHistory()
+    refreshData()
+    showToast('Server login activity history cleared.')
+  } catch (error) {
+    showToast(error.response?.data?.message || 'Could not clear server login activity.')
+  }
 }
 
 function exportLoginCsv() {
   const rows = [
-    ['Name', 'Email', 'Role', 'Status', 'Attempts', 'Reason', 'Device', 'Timestamp'],
+    ['Name', 'Email', 'Role', 'Status', 'Attempts', 'Reason', 'Device', 'IP Address', 'Timestamp'],
     ...loginHistory.value.map((r) => [
       r.name,
       r.email,
       r.roleLabel,
       r.status,
-      `${r.attempts}/${r.maxAttempts || MAX_LOGIN_ATTEMPTS}`,
+      r.serverEvent ? '—' : `${r.attempts}/${r.maxAttempts || MAX_LOGIN_ATTEMPTS}`,
       r.reason,
       r.deviceLabel,
+      r.ipAddress,
       r.timestamp,
     ]),
   ]
@@ -162,10 +182,13 @@ function exportLoginCsv() {
 
 onMounted(() => {
   refreshData()
+  refreshServerLoginHistory()
+  loginActivityTimer = window.setInterval(refreshServerLoginHistory, 30000)
   window.addEventListener('sms-security-alerts-updated', refreshData)
 })
 
 onUnmounted(() => {
+  window.clearInterval(loginActivityTimer)
   window.removeEventListener('sms-security-alerts-updated', refreshData)
 })
 </script>
@@ -380,7 +403,7 @@ onUnmounted(() => {
       <div class="panel-header-bar">
         <div>
           <h2>User Login Activity & Audit History</h2>
-          <p class="panel-sub">Complete chronological feed of successful logins, failed attempts, and blocked access events.</p>
+          <p class="panel-sub">Latest 200 server-recorded successful and failed sign-in events, with device and network details.</p>
         </div>
         <button
           v-if="loginHistory.length"
@@ -460,7 +483,7 @@ onUnmounted(() => {
               <th>Role</th>
               <th>Login Status</th>
               <th>Reason / Details</th>
-              <th>Device / Browser</th>
+              <th>Device / IP Address</th>
               <th>Time</th>
               <th style="text-align: right;">Action</th>
             </tr>
@@ -495,6 +518,8 @@ onUnmounted(() => {
                   {{
                     entry.status === 'Success'
                       ? 'Signed In'
+                      : entry.serverEvent
+                        ? 'Denied'
                       : entry.status === 'Blocked'
                         ? `Blocked (${entry.attempts}/${entry.maxAttempts || 3})`
                         : `Failed (${entry.attempts}/${entry.maxAttempts || 3})`
@@ -502,7 +527,10 @@ onUnmounted(() => {
                 </span>
               </td>
               <td class="muted-cell">{{ entry.reason }}</td>
-              <td class="muted-cell">{{ entry.deviceLabel }}</td>
+              <td class="muted-cell">
+                <span>{{ entry.deviceLabel }}</span>
+                <small v-if="entry.ipAddress" class="exact-time-sub">IP {{ entry.ipAddress }}</small>
+              </td>
               <td class="muted-cell">
                 <span>{{ formatRelativeTime(entry.timestamp) }}</span>
                 <small class="exact-time-sub">{{ formatExactTime(entry.timestamp) }}</small>

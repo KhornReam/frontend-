@@ -118,6 +118,32 @@ export function saveRolePermissions(permissions) {
   window.dispatchEvent(new CustomEvent('sms-permissions-updated', { detail: permissions }))
 }
 
+export function applyServerRolePermissions(policy) {
+  if (!policy || typeof policy !== 'object') return getRolePermissions()
+
+  const merged = getRolePermissions()
+  for (const role of ['teacher', 'student']) {
+    if (!policy[role] || typeof policy[role] !== 'object') continue
+    for (const [key, permission] of Object.entries(merged[role] || {})) {
+      const serverValue = policy[role][key]
+      if (typeof serverValue === 'boolean') permission.enabled = serverValue
+      else if (typeof serverValue?.enabled === 'boolean') permission.enabled = serverValue.enabled
+    }
+  }
+  saveRolePermissions(merged)
+  return merged
+}
+
+export function toServerRolePermissions(permissions) {
+  return Object.fromEntries(['teacher', 'student'].map((role) => [
+    role,
+    Object.fromEntries(Object.entries(permissions[role] || {}).map(([key, value]) => [
+      key,
+      typeof value === 'boolean' ? value : Boolean(value?.enabled),
+    ])),
+  ]))
+}
+
 export function togglePermission(role, permissionKey) {
   const current = getRolePermissions()
   if (current[role] && current[role][permissionKey]) {

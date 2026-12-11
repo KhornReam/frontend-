@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   getCurrentUser,
+  isAuthenticated,
   logout,
 } from '../../services/authService.js'
 import { getStudentReportForUser } from '../../services/academicReportService.js'
@@ -50,11 +51,12 @@ async function loadSidebarCounts() {
 function refreshAuthState() {
   currentUser.value = getCurrentUser()
   permissions.value = getRolePermissions()
-  loadSidebarCounts()
+  if (isAuthenticated()) loadSidebarCounts()
+  else liveCounts.value = { students: '', teachers: '', classes: '', subjects: '' }
 }
 
 onMounted(() => {
-  loadSidebarCounts()
+  if (isAuthenticated()) loadSidebarCounts()
   refreshSecurityCounts()
   window.addEventListener('sms-auth-changed', refreshAuthState)
   window.addEventListener('sms-permissions-updated', refreshAuthState)
@@ -171,8 +173,8 @@ const managementNavigation = computed(() => {
   ]
 })
 
-function signOut() {
-  logout()
+async function signOut() {
+  await logout()
   router.push('/login')
 }
 </script>

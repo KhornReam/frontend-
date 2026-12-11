@@ -14,9 +14,11 @@ import {
 const props = defineProps({
   sidebarCollapsed: { type: Boolean, default: false },
   mobileSidebarOpen: { type: Boolean, default: false },
+  serverLoginAlerts: { type: Array, default: () => [] },
+  serverLoginAlertCount: { type: Number, default: 0 },
 })
 
-const emit = defineEmits(['toggle-sidebar'])
+const emit = defineEmits(['toggle-sidebar', 'acknowledge-login-alerts'])
 
 const route = useRoute()
 const router = useRouter()
@@ -78,6 +80,22 @@ const baseNotifications = ref([
 ])
 
 const notifications = computed(() => {
+  const serverLoginNotifications = currentUser.value?.role === 'admin'
+    ? props.serverLoginAlerts.map((alert) => ({
+        id: `server-login-${alert.id}`,
+        serverActivityId: alert.id,
+        title: alert.title,
+        message: alert.message,
+        email: alert.email,
+        reason: alert.reason,
+        severity: 'warning',
+        time: formatRelativeTime(alert.timestamp),
+        unread: true,
+        isSecurity: true,
+        isCurrentlyBlocked: false,
+      }))
+    : []
+
   const adminAlerts =
     currentUser.value?.role === 'admin'
       ? securityAlerts.value.slice(0, 12).map((alert) => {
@@ -99,14 +117,14 @@ const notifications = computed(() => {
         })
       : []
 
-  return [...adminAlerts, ...baseNotifications.value]
+  return [...serverLoginNotifications, ...adminAlerts, ...baseNotifications.value]
 })
 
 const unreadCount = computed(() => notifications.value.filter((n) => n.unread).length)
 const hasCriticalSecurityUnread = computed(
   () =>
     currentUser.value?.role === 'admin' &&
-    securityAlerts.value.some((a) => a.unread && !a.resolved),
+    (props.serverLoginAlertCount > 0 || securityAlerts.value.some((a) => a.unread && !a.resolved)),
 )
 
 // Quick Create Dropdown
@@ -160,6 +178,7 @@ function markAllNotificationsRead() {
   if (currentUser.value?.role === 'admin') {
     markAllSecurityAlertsRead()
     refreshSecurityAlerts()
+    if (props.serverLoginAlertCount > 0) emit('acknowledge-login-alerts')
   }
 }
 
@@ -168,8 +187,9 @@ function handleQuickUnblock(email) {
   refreshSecurityAlerts()
 }
 
-function openSecurityTab(alertId) {
-  if (alertId) markSecurityAlertRead(alertId)
+function openSecurityTab(alertId, serverActivityId = null) {
+  if (serverActivityId) emit('acknowledge-login-alerts')
+  else if (alertId) markSecurityAlertRead(alertId)
   notificationsOpen.value = false
   router.push('/user-login')
 }
@@ -188,8 +208,8 @@ function handleKeyDown(e) {
   }
 }
 
-function signOut() {
-  logout()
+async function signOut() {
+  await logout()
   router.push('/login')
 }
 
@@ -413,7 +433,7 @@ onUnmounted(() => {
                     <button
                       type="button"
                       class="notif-inspect-link"
-                      @click.stop="openSecurityTab(notif.id)"
+                      @click.stop="openSecurityTab(notif.id, notif.serverActivityId)"
                     >
                       Details
                     </button>

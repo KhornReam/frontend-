@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import AdminHeader from '../components/admin/AdminHeader.vue'
 import AdminSidebar from '../components/admin/AdminSidebar.vue'
 import { getCurrentUser } from '../services/authService.js'
+import { getUnreadServerLoginAlerts, markServerLoginAlertsRead } from '../services/loginActivityService.js'
 import {
   formatRelativeTime,
   getBlockedEmails,
@@ -20,6 +21,9 @@ const mobileSidebarOpen = ref(false)
 const currentUser = ref(getCurrentUser())
 const securityAlerts = ref(getSecurityAlerts())
 const blockedEmails = ref(getBlockedEmails())
+const serverLoginAlerts = ref([])
+const serverUnreadLoginAlertCount = ref(0)
+let serverAlertPollTimer
 
 function refreshSecurityState() {
   currentUser.value = getCurrentUser()
@@ -31,19 +35,57 @@ const unreadSecurityAlerts = computed(() =>
   securityAlerts.value.filter((a) => a.unread && !a.resolved),
 )
 
-const latestUnreadAlert = computed(() => unreadSecurityAlerts.value[0] || null)
+const latestServerLoginAlert = computed(() => serverLoginAlerts.value[0] || null)
+const latestUnreadAlert = computed(() => latestServerLoginAlert.value || unreadSecurityAlerts.value[0] || null)
+const totalUnreadAlertCount = computed(() => unreadSecurityAlerts.value.length + serverUnreadLoginAlertCount.value)
 
 const showAdminSecurityBanner = computed(() => {
-  return currentUser.value?.role === 'admin' && unreadSecurityAlerts.value.length > 0
+  return currentUser.value?.role === 'admin' && totalUnreadAlertCount.value > 0
 })
+
+async function refreshServerLoginAlerts() {
+  if (currentUser.value?.role !== 'admin') {
+    serverLoginAlerts.value = []
+    serverUnreadLoginAlertCount.value = 0
+    return
+  }
+
+  try {
+    const response = await getUnreadServerLoginAlerts()
+    serverUnreadLoginAlertCount.value = Number(response.unread_count) || 0
+    serverLoginAlerts.value = (response.data || []).map((event) => ({
+      ...event,
+      title: 'Failed sign-in attempt',
+      message: `${event.email} from ${event.ipAddress} — ${event.reason}`,
+      severity: 'warning',
+      unread: true,
+      resolved: false,
+      serverActivity: true,
+    }))
+  } catch {
+    // Keep the page usable if the alert endpoint is temporarily unavailable.
+  }
+}
 
 function openSecurityCenter() {
   router.push('/user-login')
 }
 
-function acknowledgeAlerts() {
+async function acknowledgeAlerts() {
   markAllSecurityAlertsRead()
   refreshSecurityState()
+  if (serverUnreadLoginAlertCount.value) {
+    try {
+      await markServerLoginAlertsRead()
+      await refreshServerLoginAlerts()
+    } catch {
+      // The unread server alert stays visible if acknowledgement fails.
+    }
+  }
+}
+
+function acknowledgeServerAlerts() {
+  acknowledgeAlerts()
 }
 
 function toggleSidebar() {
@@ -76,12 +118,15 @@ watch(
 
 onMounted(() => {
   refreshSecurityState()
+  refreshServerLoginAlerts()
+  serverAlertPollTimer = window.setInterval(refreshServerLoginAlerts, 15000)
   window.addEventListener('keydown', handleShortcut)
   window.addEventListener('sms-auth-changed', refreshSecurityState)
   window.addEventListener('sms-security-alerts-updated', refreshSecurityState)
 })
 
 onUnmounted(() => {
+  window.clearInterval(serverAlertPollTimer)
   window.removeEventListener('keydown', handleShortcut)
   window.removeEventListener('sms-auth-changed', refreshSecurityState)
   window.removeEventListener('sms-security-alerts-updated', refreshSecurityState)
@@ -108,7 +153,10 @@ onUnmounted(() => {
       <AdminHeader
         :sidebar-collapsed="sidebarCollapsed"
         :mobile-sidebar-open="mobileSidebarOpen"
+        :server-login-alerts="serverLoginAlerts"
+        :server-login-alert-count="serverUnreadLoginAlertCount"
         @toggle-sidebar="toggleSidebar"
+        @acknowledge-login-alerts="acknowledgeServerAlerts"
       />
 
       <!-- Real-Time Admin Security Intrusion Alert Banner -->
@@ -130,7 +178,7 @@ onUnmounted(() => {
             <div class="security-banner-title-row">
               <strong>{{ latestUnreadAlert.title }}</strong>
               <span class="security-count-pill">
-                {{ unreadSecurityAlerts.length }} unread alert{{ unreadSecurityAlerts.length === 1 ? '' : 's' }}
+                {{ totalUnreadAlertCount }} unread alert{{ totalUnreadAlertCount === 1 ? '' : 's' }}
               </span>
               <span v-if="blockedEmails.length" class="security-blocked-pill">
                 {{ blockedEmails.length }} blocked email{{ blockedEmails.length === 1 ? '' : 's' }}
@@ -143,7 +191,7 @@ onUnmounted(() => {
 
         <div class="security-banner-actions">
           <button type="button" class="security-inspect-btn" @click="openSecurityCenter">
-            Inspect & Unblock →
+            Review Sign-in Activity →
           </button>
           <button type="button" class="security-dismiss-btn" @click="acknowledgeAlerts">
             Mark Read

@@ -1,9 +1,5 @@
-import axios from 'axios'
+import api from './apiClient.js'
 
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api',
-  headers: { Accept: 'application/json' },
-})
 
 export function getTeachers() {
   return api.get('/teachers').then((response) => ({
@@ -23,3 +19,4 @@ export function updateTeacher(id, teacher) {
 export function deleteTeacher(id) {
   return api.delete(`/teachers/${id}`)
 }
+

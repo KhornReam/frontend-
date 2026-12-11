@@ -1,66 +1,63 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { login } from '../../services/authService.js'
-import {
-  getLoginAttemptStatus,
-  MAX_LOGIN_ATTEMPTS,
-} from '../../services/loginSecurityService.js'
 
 const router = useRouter()
 const email = ref('')
 const password = ref('')
 const showPassword = ref(false)
-const rememberMe = ref(true)
 const error = ref('')
 const isSubmitting = ref(false)
 const capsLockOn = ref(false)
 const shakeCard = ref(false)
 
-const securityState = ref({
-  isBlocked: false,
-  failedCount: 0,
-  remainingAttempts: MAX_LOGIN_ATTEMPTS,
-  maxAttempts: MAX_LOGIN_ATTEMPTS,
-  blockRecord: null,
-  cooldownSeconds: 0,
+const MAX_LOGIN_ATTEMPTS = 5
+const securityState = ref({ email: '', cooldownSeconds: 0 })
+const isBlocked = ref(false)
+const failedCount = ref(0)
+const remainingAttempts = ref(0)
+const RETRY_AT_KEY = 'sms_login_retry_at'
+const retryAt = ref(Number(sessionStorage.getItem(RETRY_AT_KEY)) || 0)
+const rateLimitSeconds = ref(Math.max(0, Math.ceil((retryAt.value - Date.now()) / 1000)))
+const rateLimitMessage = computed(() => {
+  const seconds = rateLimitSeconds.value
+  if (seconds <= 0) return ''
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = seconds % 60
+  return minutes > 0 ? `${minutes}m ${remainingSeconds}s` : `${seconds}s`
 })
+let rateLimitTimer
 
-let cooldownTimer = null
+function startRateLimitCountdown(seconds) {
+  const safeSeconds = Math.max(1, Math.ceil(Number(seconds) || 60))
+  retryAt.value = Date.now() + safeSeconds * 1000
+  rateLimitSeconds.value = safeSeconds
+  sessionStorage.setItem(RETRY_AT_KEY, String(retryAt.value))
+}
 
-function refreshEmailSecurityStatus() {
-  const status = getLoginAttemptStatus(email.value)
-  securityState.value = status
-  if (status.isBlocked && status.cooldownSeconds > 0) {
-    startCooldownTicker()
+function updateRateLimitCountdown() {
+  rateLimitSeconds.value = Math.max(0, Math.ceil((retryAt.value - Date.now()) / 1000))
+  if (rateLimitSeconds.value === 0) {
+    retryAt.value = 0
+    sessionStorage.removeItem(RETRY_AT_KEY)
+    if (error.value === 'Too Many Attempts.') error.value = ''
+    window.clearInterval(rateLimitTimer)
+    rateLimitTimer = undefined
   }
 }
 
-function startCooldownTicker() {
-  if (cooldownTimer) clearInterval(cooldownTimer)
-  cooldownTimer = setInterval(() => {
-    const status = getLoginAttemptStatus(email.value)
-    securityState.value = status
-    if (!status.isBlocked || status.cooldownSeconds <= 0) {
-      clearInterval(cooldownTimer)
-      cooldownTimer = null
-      if (!status.isBlocked) {
-        error.value = ''
-      }
-    }
-  }, 1000)
-}
-
-watch(email, () => {
-  refreshEmailSecurityStatus()
-  if (!securityState.value.isBlocked) {
-    error.value = ''
+onMounted(() => {
+  if (rateLimitSeconds.value > 0) {
+    rateLimitTimer = window.setInterval(updateRateLimitCountdown, 1000)
+  } else {
+    sessionStorage.removeItem(RETRY_AT_KEY)
   }
 })
 
-const isBlocked = computed(() => securityState.value.isBlocked)
-const failedCount = computed(() => securityState.value.failedCount)
-const remainingAttempts = computed(() => securityState.value.remainingAttempts)
+onUnmounted(() => {
+  window.clearInterval(rateLimitTimer)
+})
 
 function triggerShake() {
   shakeCard.value = false
@@ -86,37 +83,26 @@ async function signIn() {
   }
 
   error.value = ''
+  if (rateLimitSeconds.value > 0) return
   isSubmitting.value = true
 
-  setTimeout(() => {
-    const result = login(email.value, password.value)
-    refreshEmailSecurityStatus()
+  const result = await login(email.value, password.value)
+  isSubmitting.value = false
 
-    if (!result.success) {
-      error.value = result.message || 'Invalid email or password. Please try again.'
-      isSubmitting.value = false
-      password.value = ''
-      triggerShake()
-      if (result.blocked && result.cooldownSeconds > 0) {
-        startCooldownTicker()
-      }
-      return
+  if (!result.success) {
+    error.value = result.message || 'Invalid email or password. Please try again.'
+    if (result.status === 429) {
+      startRateLimitCountdown(result.retryAfter)
+      if (!rateLimitTimer) rateLimitTimer = window.setInterval(updateRateLimitCountdown, 1000)
     }
+    password.value = ''
+    triggerShake()
+    return
+  }
 
-    isSubmitting.value = false
-    router.push('/')
-  }, 240)
+  router.push('/')
 }
 
-onMounted(() => {
-  refreshEmailSecurityStatus()
-  window.addEventListener('sms-security-alerts-updated', refreshEmailSecurityStatus)
-})
-
-onUnmounted(() => {
-  if (cooldownTimer) clearInterval(cooldownTimer)
-  window.removeEventListener('sms-security-alerts-updated', refreshEmailSecurityStatus)
-})
 </script>
 
 <template>
@@ -148,15 +134,15 @@ onUnmounted(() => {
           </svg>
         </div>
         <div class="blocked-body">
-          <strong>Email Blocked (3 / 3 Failed Attempts)</strong>
+          <strong>Sign in temporarily unavailable</strong>
           <p>
-            <code>{{ securityState.email }}</code> has been locked. An alert has been sent to the System Administrator.
+            The server has temporarily limited sign-in attempts. Please try again later.
           </p>
           <span v-if="securityState.cooldownSeconds > 0" class="cooldown-pill">
-            Admin recovery unlock in {{ securityState.cooldownSeconds }}s
+            Try again in {{ securityState.cooldownSeconds }}s
           </span>
           <span v-else class="contact-admin-note">
-            Please contact your Administrator to unblock this email.
+            Please try again later.
           </span>
         </div>
       </div>
@@ -172,6 +158,10 @@ onUnmounted(() => {
           <span>
             {{ error || `Failed login detected for this email. ${remainingAttempts} attempt${remainingAttempts === 1 ? '' : 's'} left before lock.` }}
           </span>
+        </div>
+
+        <div v-if="rateLimitSeconds > 0" class="server-retry-countdown" role="status" aria-live="polite">
+          The server will allow another sign-in in <strong>{{ rateLimitMessage }}</strong>.
         </div>
 
         <div v-if="failedCount > 0" class="attempt-meter">
@@ -254,33 +244,30 @@ onUnmounted(() => {
         </div>
 
         <div class="form-row">
-          <label class="remember-label">
-            <input v-model="rememberMe" type="checkbox" />
-            <span>Remember me</span>
-          </label>
-          <span class="guard-policy-tag" title="Emails are automatically locked after 3 failed login attempts">
+          <span class="remember-label">Session sign-in</span>
+          <span class="guard-policy-tag" title="Login requests are rate limited by the server">
             <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
             </svg>
-            3-Attempt Protection
+            Server rate limit
           </span>
         </div>
 
         <button
           type="submit"
           class="submit-button"
-          :class="{ 'is-blocked': isBlocked }"
-          :disabled="isSubmitting || isBlocked"
+          :class="{ 'is-blocked': isBlocked || rateLimitSeconds > 0 }"
+          :disabled="isSubmitting || isBlocked || rateLimitSeconds > 0"
         >
           <span v-if="isSubmitting" class="btn-spinner"></span>
-          <svg v-else-if="isBlocked" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <svg v-else-if="isBlocked || rateLimitSeconds > 0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
             <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
           </svg>
           <span>
-            {{ isBlocked ? 'Email Blocked — Contact Admin' : isSubmitting ? 'Signing in...' : 'Sign In' }}
+            {{ isBlocked ? 'Email blocked' : isSubmitting ? 'Signing in...' : rateLimitSeconds > 0 ? 'Rate limited' : 'Sign In' }}
           </span>
-          <svg v-if="!isSubmitting && !isBlocked" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <svg v-if="!isSubmitting && !isBlocked && rateLimitSeconds === 0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="5" y1="12" x2="19" y2="12"/>
             <polyline points="12 5 19 12 12 19"/>
           </svg>
@@ -290,7 +277,7 @@ onUnmounted(() => {
       <footer class="login-footer">
         <span>© 2026 StudentHub</span>
         <span class="footer-dot">•</span>
-        <span>256-bit Encrypted Portal</span>
+        <span>Secure server sign-in</span>
       </footer>
     </div>
   </main>
@@ -470,6 +457,15 @@ onUnmounted(() => {
   flex-shrink: 0;
   margin-top: 1px;
   color: #d97706;
+}
+
+.server-retry-countdown {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 12px;
 }
 
 .attempt-meter {
@@ -739,3 +735,4 @@ onUnmounted(() => {
   }
 }
 </style>
+

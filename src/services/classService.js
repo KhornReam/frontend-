@@ -1,12 +1,11 @@
-import axios from 'axios'
+import api from './apiClient.js'
 
-const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api',
-  headers: { Accept: 'application/json' },
-})
 
 export function getClasses() {
-  return api.get('/classes')
+  return api.get('/classes').then((response) => ({
+    ...response,
+    data: response.data.data ?? response.data,
+  }))
 }
 
 export function createClass(schoolClass) {
@@ -20,3 +19,4 @@ export function updateClass(id, schoolClass) {
 export function deleteClass(id) {
   return api.delete(`/classes/${id}`)
 }
+

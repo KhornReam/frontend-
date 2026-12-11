@@ -1,12 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { createTeacher, deleteTeacher, getTeachers, updateTeacher } from '../../services/teacherService.js'
-import {
-  findLinkedUser,
-  removeLinkedUser,
-  syncUsersWithDirectories,
-  upsertLinkedUser,
-} from '../../services/authService.js'
 
 const teachers = ref([])
 const search = ref('')
@@ -17,8 +11,7 @@ const pageError = ref('')
 const formError = ref('')
 const modalOpen = ref(false)
 const editingId = ref(null)
-const editingPreviousEmail = ref('')
-const form = reactive({ employee_number: '', name: '', email: '', gender: 'Male', password: 'teacher123', phone: '', specialization: '' })
+const form = reactive({ employee_number: '', name: '', email: '', gender: 'Male', phone: '', specialization: '' })
 
 const TEACHER_GENDER_KEY = 'sms_teacher_genders'
 
@@ -79,7 +72,6 @@ async function loadTeachers() {
     const response = await getTeachers()
     teachers.value = response.data
     // Automatically synchronize all Teachers with Users & Roles login accounts
-    syncUsersWithDirectories({ teachers: teachers.value })
   } catch (error) {
     pageError.value = messageFor(error)
   } finally {
@@ -89,22 +81,18 @@ async function loadTeachers() {
 
 function openCreateForm() {
   editingId.value = null
-  editingPreviousEmail.value = ''
-  Object.assign(form, { employee_number: '', name: '', email: '', gender: 'Male', password: 'teacher123', phone: '', specialization: '' })
+  Object.assign(form, { employee_number: '', name: '', email: '', gender: 'Male', phone: '', specialization: '' })
   formError.value = ''
   modalOpen.value = true
 }
 
 function openEditForm(teacher) {
   editingId.value = teacher.id
-  editingPreviousEmail.value = teacher.email || ''
-  const linked = findLinkedUser({ role: 'teacher', linkedId: teacher.id, email: teacher.email })
   Object.assign(form, {
     employee_number: teacher.employee_number || '',
     name: teacher.name,
     email: teacher.email || '',
     gender: resolveTeacherGender(teacher) || 'Male',
-    password: linked?.password || 'teacher123',
     phone: teacher.phone || '',
     specialization: teacher.specialization || '',
   })
@@ -138,17 +126,6 @@ async function saveTeacher() {
     saveTeacherGenderLocal(cleanEmail, payload.gender)
     if (savedId) saveTeacherGenderLocal(savedId, payload.gender)
 
-    // Sync Teacher portal credentials into Users & Roles
-    upsertLinkedUser({
-      role: 'teacher',
-      linkedId: savedId,
-      name: payload.name,
-      email: cleanEmail,
-      password: form.password.trim() || 'teacher123',
-      department: payload.specialization || 'General Faculty',
-      previousEmail: editingPreviousEmail.value,
-    })
-
     modalOpen.value = false
     await loadTeachers()
   } catch (error) {
@@ -159,12 +136,11 @@ async function saveTeacher() {
 }
 
 async function removeTeacher(teacher) {
-  if (!window.confirm(`Delete ${teacher.name}? This will also remove their portal login account.`)) return
+  if (!window.confirm(`Delete ${teacher.name}?`)) return
   pageError.value = ''
   try {
     await deleteTeacher(teacher.id)
     teachers.value = teachers.value.filter((item) => item.id !== teacher.id)
-    removeLinkedUser({ role: 'teacher', linkedId: teacher.id, email: teacher.email })
   } catch (error) {
     pageError.value = messageFor(error)
   }
@@ -375,7 +351,7 @@ onMounted(loadTeachers)
           <button class="close-button" type="button" aria-label="Close" @click="modalOpen = false">✕</button>
         </div>
 
-        <p class="modal-description">Enter teacher details and portal login password (automatically synced with Users & Roles).</p>
+        <p class="modal-description">Enter the teacher's directory details.</p>
 
         <form class="teacher-fields" @submit.prevent="saveTeacher">
           <div class="field-row">
@@ -421,14 +397,10 @@ onMounted(loadTeachers)
 
           <div class="field-row">
             <label>
-              Email Address (Portal Login)
+              Email Address
               <input v-model="form.email" required type="email" maxlength="255" placeholder="jamie@school.edu" />
             </label>
 
-            <label>
-              Portal Login Password
-              <input v-model="form.password" required maxlength="100" placeholder="e.g. teacher123" />
-            </label>
           </div>
 
           <div class="field-row">

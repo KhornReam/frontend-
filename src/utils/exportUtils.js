@@ -10,7 +10,10 @@
  */
 function sanitizeCell(value) {
   if (value === null || value === undefined) return ''
-  const str = String(value)
+  let str = String(value)
+  if (typeof value === 'string' && /^[\t\r ]*[=+\-@]/.test(str)) {
+    str = `'${str}`
+  }
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`
   }
@@ -35,6 +38,7 @@ export function exportToExcel({
   const cleanFilename = filename.endsWith('.xls') || filename.endsWith('.xlsx')
     ? filename
     : `${filename}.xls`
+  const safeSheetName = escapeXml(sheetName.replace(/[\\/?*:[\]]/g, ''))
 
   // Build XML Spreadsheet 2003
   let xml = `<?xml version="1.0"?>
@@ -92,7 +96,7 @@ export function exportToExcel({
    <Interior ss:Color="#eef2ff" ss:Pattern="Solid"/>
   </Style>
  </Styles>
- <Worksheet ss:Name="${sheetName.replace(/[\\/?*:[\]]/g, '')}">
+ <Worksheet ss:Name="${safeSheetName}">
   <Table ss:DefaultColumnWidth="120">
 `
 
@@ -199,6 +203,7 @@ export function exportToPdf({
     alert('Please allow pop-ups in your browser to generate the PDF report.')
     return
   }
+  printWindow.opener = null
 
   const dateStr = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -540,7 +545,7 @@ export function exportToPdf({
     </div>
     <div class="official-badge">
       <span class="stamp-pill">Official Record</span>
-      <div class="report-date">${dateStr}</div>
+    <div class="report-date">${escapeHtml(dateStr)}</div>
     </div>
   </header>
 
@@ -608,6 +613,7 @@ export function printStudentReportCard({
     alert('Please allow pop-ups to print the Student Report Card.')
     return
   }
+  printWindow.opener = null
 
   const dateStr = new Date().toLocaleDateString('en-US', {
     month: 'long',
@@ -681,7 +687,7 @@ export function printStudentReportCard({
         </div>
         <div class="field">
           <div class="field-lbl">Student ID #</div>
-          <div class="field-val">GW-${1000 + (student.id || 1)}</div>
+          <div class="field-val">GW-${escapeHtml(1000 + (Number(student.id) || 1))}</div>
         </div>
         <div class="field">
           <div class="field-lbl">Class / Homeroom</div>
@@ -695,7 +701,7 @@ export function printStudentReportCard({
       <div>
         <div class="field">
           <div class="field-lbl">Evaluation Date</div>
-          <div class="field-val">${dateStr}</div>
+        <div class="field-val">${escapeHtml(dateStr)}</div>
         </div>
         <div class="field">
           <div class="field-lbl">Standing</div>
@@ -721,10 +727,10 @@ export function printStudentReportCard({
             (g, idx) => `
           <tr class="${idx % 2 === 1 ? 'alt' : ''}">
             <td><strong>${escapeHtml(g.code || 'SUB-101')}</strong> - ${escapeHtml(g.subject)}</td>
-            <td class="num">${g.credits || 4}</td>
-            <td class="num"><strong>${g.score}%</strong></td>
-            <td class="num"><strong style="color:#4f46e5;">${g.grade}</strong></td>
-            <td class="num">${g.gpaPoints || '4.0'}</td>
+            <td class="num">${escapeHtml(g.credits || 4)}</td>
+            <td class="num"><strong>${escapeHtml(g.score)}%</strong></td>
+            <td class="num"><strong style="color:#4f46e5;">${escapeHtml(g.grade)}</strong></td>
+            <td class="num">${escapeHtml(g.gpaPoints || '4.0')}</td>
             <td>${escapeHtml(g.remark || 'Demonstrates exceptional grasp of curriculum concepts.')}</td>
           </tr>
         `,
@@ -736,19 +742,19 @@ export function printStudentReportCard({
     <div class="gpa-card-grid">
       <div class="gpa-card highlight">
         <span class="gpa-lbl">Cumulative GPA</span>
-        <span class="gpa-num">${gpa}</span>
+        <span class="gpa-num">${escapeHtml(gpa)}</span>
       </div>
       <div class="gpa-card">
         <span class="gpa-lbl">Total Credits</span>
-        <span class="gpa-num">${totalCredits}</span>
+        <span class="gpa-num">${escapeHtml(totalCredits)}</span>
       </div>
       <div class="gpa-card">
         <span class="gpa-lbl">Class Standing</span>
-        <span class="gpa-num">${rank}</span>
+        <span class="gpa-num">${escapeHtml(rank)}</span>
       </div>
       <div class="gpa-card">
         <span class="gpa-lbl">Attendance Rate</span>
-        <span class="gpa-num">${attendanceRate}</span>
+        <span class="gpa-num">${escapeHtml(attendanceRate)}</span>
       </div>
     </div>
 

@@ -16,7 +16,7 @@ import {
   exportToPdf,
   printStudentReportCard,
 } from '../../utils/exportUtils.js'
-import { getCurrentUser } from '../../services/authService.js'
+import { getCurrentUser, isAuthenticated } from '../../services/authService.js'
 import { hasPermission } from '../../services/permissionService.js'
 
 const currentUser = ref(getCurrentUser())
@@ -336,11 +336,15 @@ function handleExportCsv() {
 
 onMounted(() => {
   loadReportData()
-  window.addEventListener('sms-auth-changed', loadReportData)
+  window.addEventListener('sms-auth-changed', handleAuthChange)
 })
 
+function handleAuthChange() {
+  if (isAuthenticated()) loadReportData()
+}
+
 onUnmounted(() => {
-  window.removeEventListener('sms-auth-changed', loadReportData)
+  window.removeEventListener('sms-auth-changed', handleAuthChange)
 })
 </script>
 

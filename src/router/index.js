@@ -2,88 +2,73 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { getCurrentUser, isAuthenticated } from '../services/authService.js'
 import { hasPermission } from '../services/permissionService.js'
 
-import DashboardPage from '../pages/admin/Dashboard.vue'
-import AdminLayout from '../layouts/AdminLayout.vue'
-import LoginPage from '../pages/admin/Login.vue'
-import AssessmentsPage from '../pages/admin/Assessments.vue'
-import AttendancePage from '../pages/admin/Attendance.vue'
-import AutomationsPage from '../pages/admin/Automations.vue'
-import ClassesPage from '../pages/admin/Classes.vue'
-import ReportsPage from '../pages/admin/Reports.vue'
-import SettingsPage from '../pages/admin/Settings.vue'
-import StudentsPage from '../pages/admin/Students.vue'
-import SubjectsPage from '../pages/admin/Subjects.vue'
-import TeachersPage from '../pages/admin/Teachers.vue'
-import UserLoginPage from '../pages/admin/UserLogin.vue'
-import UsersPage from '../pages/admin/Users.vue'
-
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', component: LoginPage, meta: { guest: true } },
+    { path: '/login', component: () => import('../pages/admin/Login.vue'), meta: { guest: true } },
     {
       path: '/',
-      component: AdminLayout,
+      component: () => import('../layouts/AdminLayout.vue'),
       meta: { requiresAuth: true },
       children: [
         {
           path: '',
-          component: DashboardPage,
+          component: () => import('../pages/admin/Dashboard.vue'),
           meta: { title: 'Dashboard', roles: ['admin', 'teacher', 'student'] },
         },
         {
           path: 'students',
-          component: StudentsPage,
+          component: () => import('../pages/admin/Students.vue'),
           meta: { title: 'Students', roles: ['admin', 'teacher'], permission: 'view_students' },
         },
         {
           path: 'teachers',
-          component: TeachersPage,
+          component: () => import('../pages/admin/Teachers.vue'),
           meta: { title: 'Teachers', roles: ['admin'] },
         },
         {
           path: 'classes',
-          component: ClassesPage,
+          component: () => import('../pages/admin/Classes.vue'),
           meta: { title: 'Classes', roles: ['admin', 'teacher'], permission: 'view_classes' },
         },
         {
           path: 'subjects',
-          component: SubjectsPage,
+          component: () => import('../pages/admin/Subjects.vue'),
           meta: { title: 'Subjects', roles: ['admin', 'teacher', 'student'] },
         },
         {
           path: 'attendance',
-          component: AttendancePage,
+          component: () => import('../pages/admin/Attendance.vue'),
           meta: { title: 'Attendance', roles: ['admin', 'teacher', 'student'] },
         },
         {
           path: 'exams-scores',
-          component: AssessmentsPage,
+          component: () => import('../pages/admin/Assessments.vue'),
           meta: { title: 'Exams & Scores', roles: ['admin', 'teacher'], permission: 'manage_scores' },
         },
         {
           path: 'users-roles',
-          component: UsersPage,
+          component: () => import('../pages/admin/Users.vue'),
           meta: { title: 'Users & Roles', roles: ['admin'] },
         },
         {
           path: 'user-login',
-          component: UserLoginPage,
+          component: () => import('../pages/admin/UserLogin.vue'),
           meta: { title: 'User Login', roles: ['admin'] },
         },
         {
           path: 'automations',
-          component: AutomationsPage,
+          component: () => import('../pages/admin/Automations.vue'),
           meta: { title: 'Automations', roles: ['admin'] },
         },
         {
           path: 'reports',
-          component: ReportsPage,
+          component: () => import('../pages/admin/Reports.vue'),
           meta: { title: 'Reports', roles: ['admin', 'teacher', 'student'] },
         },
         {
           path: 'settings',
-          component: SettingsPage,
+          component: () => import('../pages/admin/Settings.vue'),
           meta: { title: 'Settings', roles: ['admin'] },
         },
       ],

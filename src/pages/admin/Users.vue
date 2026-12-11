@@ -1,15 +1,14 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { getCurrentUser } from '../../services/authService.js'
 import {
-  createUserAccount,
-  deleteUserAccount,
-  getAllUsers,
-  getCurrentUser,
-  syncUsersWithDirectories,
-  toggleUserAccountStatus,
-  updateUserAccount,
-} from '../../services/authService.js'
+  createAdminUser,
+  deleteAdminUser,
+  getAdminUsers,
+  toggleAdminUserStatus,
+  updateAdminUser,
+} from '../../services/adminUserService.js'
 import {
   clearResolvedSecurityAlerts,
   dismissSecurityAlert,
@@ -22,24 +21,13 @@ import {
   unblockEmail,
 } from '../../services/loginSecurityService.js'
 import {
-  createStudent,
-  deleteStudent,
-  getStudents,
-  updateStudent,
-} from '../../services/studentService.js'
-import {
-  createTeacher,
-  deleteTeacher,
-  getTeachers,
-  updateTeacher,
-} from '../../services/teacherService.js'
-import {
+  applyServerRolePermissions,
   getRolePermissions,
   resetPermissionsToDefault,
   saveRolePermissions,
-  setPermission,
   togglePermission,
 } from '../../services/permissionService.js'
+import { fetchRolePermissions, updateRolePermissions } from '../../services/rolePermissionService.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -110,8 +98,6 @@ watch(
 )
 
 // Password visibility controls
-const showAllPasswords = ref(false)
-const revealedIds = ref({})
 
 // Modals
 const modalOpen = ref(false)
@@ -119,7 +105,6 @@ const viewModalOpen = ref(false)
 const editingUser = ref(null)
 const viewingUser = ref(null)
 const formShowPassword = ref(false)
-const viewShowPassword = ref(true)
 
 const activeUser = ref(getCurrentUser())
 const permissions = ref(getRolePermissions())
@@ -158,19 +143,20 @@ const form = reactive({
 })
 
 async function loadUsers() {
-  users.value = getAllUsers()
   try {
-    const [stuRes, tchRes] = await Promise.allSettled([getStudents(), getTeachers()])
-    const liveStudents = stuRes.status === 'fulfilled' ? stuRes.value.data || [] : []
-    const liveTeachers = tchRes.status === 'fulfilled' ? tchRes.value.data || [] : []
-    if (liveStudents.length || liveTeachers.length) {
-      users.value = syncUsersWithDirectories({
-        students: liveStudents,
-        teachers: liveTeachers,
-      })
-    }
-  } catch {
-    // keep local accounts if backend is offline
+    const response = await getAdminUsers()
+    users.value = response.data.map((user) => ({
+      ...user,
+      roleLabel: user.role === 'admin' ? 'Administrator' : user.role === 'teacher' ? 'Teacher' : 'Student',
+      status: user.is_active ? 'Active' : 'Suspended',
+      department: '—',
+      permissions: user.role === 'admin' ? 'Administrator access' : 'No data access assigned',
+      lastActive: '—',
+      avatar: (user.name || 'U').split(/\s+/).map((part) => part[0] || '').join('').slice(0, 2).toUpperCase(),
+      tone: user.role === 'admin' ? 'primary' : user.role === 'teacher' ? 'blue' : 'emerald',
+    }))
+  } catch (error) {
+    showNotification(error.response?.data?.message || 'Could not load accounts from the server.')
   }
 }
 
@@ -224,37 +210,20 @@ function showNotification(msg) {
 }
 
 // Password Helpers
-function isPasswordVisible(userId) {
-  return showAllPasswords.value || Boolean(revealedIds.value[userId])
-}
-
-function toggleRowPassword(userId) {
-  revealedIds.value = {
-    ...revealedIds.value,
-    [userId]: !revealedIds.value[userId],
-  }
-}
-
 function generateStrongPassword() {
-  const prefix = form.roleLabel.toLowerCase().includes('student')
-    ? 'Stu'
-    : form.roleLabel.toLowerCase().includes('teacher')
-      ? 'Tch'
-      : 'Adm'
-  const randomNum = Math.floor(1000 + Math.random() * 9000)
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
-  const suffix = chars[Math.floor(Math.random() * chars.length)] + chars[Math.floor(Math.random() * chars.length)]
-  form.password = `${prefix}@${randomNum}${suffix}`
+  const bytes = crypto.getRandomValues(new Uint8Array(24))
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%'
+  form.password = Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join('')
   formShowPassword.value = true
 }
 
 async function copyCredentials(user) {
-  const text = `Name: ${user.name}\nRole: ${user.roleLabel}\nEmail: ${user.email}\nPassword: ${user.password}`
+  const text = `Name: ${user.name}\nRole: ${user.roleLabel}\nEmail: ${user.email}`
   try {
     await navigator.clipboard.writeText(text)
-    showNotification(`Copied login credentials for ${user.name} to clipboard!`)
+    showNotification(`Copied account details for ${user.name}. Passwords cannot be retrieved.`)
   } catch {
-    showNotification(`Credentials — Email: ${user.email} | Password: ${user.password}`)
+    showNotification(`Account: ${user.email}`)
   }
 }
 
@@ -285,7 +254,7 @@ function openCreateModal(presetRole = 'Student') {
   Object.assign(form, {
     name: '',
     email: '',
-    password: isStudent ? 'student123' : isTeacher ? 'teacher123' : 'admin123',
+    password: '',
     roleLabel: presetRole,
     department: isStudent ? 'Grade 10 - A' : isTeacher ? 'Grade 10 - A (Mathematics)' : 'Executive Leadership',
     permissions: isStudent
@@ -304,7 +273,7 @@ function openEditModal(user) {
   Object.assign(form, {
     name: user.name,
     email: user.email,
-    password: user.password || '',
+    password: '',
     roleLabel: user.roleLabel || 'Student',
     department: user.department || '',
     permissions: user.permissions || 'Student Permissions Matrix',
@@ -315,95 +284,35 @@ function openEditModal(user) {
 
 function openViewModal(user) {
   viewingUser.value = user
-  viewShowPassword.value = true
   viewModalOpen.value = true
 }
 
 async function saveUser() {
-  if (!form.name.trim() || !form.email.trim() || !form.password.trim()) {
-    showNotification('Name, email, and password are required.')
+  if (!form.name.trim() || !form.email.trim() || (!editingUser.value && !form.password.trim())) {
+    showNotification('Name and email are required. New accounts need a password.')
     return
   }
 
-  const isStudent = form.roleLabel.toLowerCase().includes('student')
-  const isTeacher = form.roleLabel.toLowerCase().includes('teacher')
+  const role = form.roleLabel.toLowerCase().includes('admin')
+    ? 'admin'
+    : form.roleLabel.toLowerCase().includes('teacher') ? 'teacher' : 'student'
+  const payload = { name: form.name.trim(), email: form.email.trim(), role }
+  if (form.password.trim()) payload.password = form.password.trim()
 
-  if (editingUser.value) {
-    let linkedStudentId = editingUser.value.linkedStudentId ?? null
-    let linkedTeacherId = editingUser.value.linkedTeacherId ?? null
-
-    // Sync updates back to Students / Teachers directory API
-    try {
-      if (isStudent && linkedStudentId) {
-        await updateStudent(linkedStudentId, {
-          name: form.name.trim(),
-          email: form.email.trim(),
-          course: form.department.trim() || null,
-        })
-      } else if (isTeacher && linkedTeacherId) {
-        await updateTeacher(linkedTeacherId, {
-          name: form.name.trim(),
-          email: form.email.trim(),
-          specialization: form.department.trim() || null,
-        })
-      }
-    } catch {
-      // continue updating auth credentials even if backend rejects duplicate
+  try {
+    if (editingUser.value) {
+      await updateAdminUser(editingUser.value.id, payload)
+    } else {
+      await createAdminUser(payload)
     }
-
-    updateUserAccount(editingUser.value.id, {
-      name: form.name,
-      email: form.email,
-      password: form.password,
-      roleLabel: form.roleLabel,
-      department: form.department,
-      permissions: form.permissions,
-      status: form.status,
-      linkedStudentId,
-      linkedTeacherId,
-    })
-    users.value = getAllUsers()
-    showNotification(`Account & credentials updated for ${form.name} (synced across directories).`)
-  } else {
-    let linkedStudentId = null
-    let linkedTeacherId = null
-
-    // Mirror newly assigned Student or Teacher to their respective directory API
-    try {
-      if (isStudent) {
-        const res = await createStudent({
-          name: form.name.trim(),
-          email: form.email.trim(),
-          course: form.department.trim() || 'General',
-        })
-        linkedStudentId = res.data?.data?.id ?? res.data?.id ?? null
-      } else if (isTeacher) {
-        const res = await createTeacher({
-          name: form.name.trim(),
-          email: form.email.trim(),
-          specialization: form.department.trim() || 'General Faculty',
-        })
-        linkedTeacherId = res.data?.data?.id ?? res.data?.id ?? null
-      }
-    } catch {
-      // still create login account even if student/teacher email already exists
-    }
-
-    createUserAccount({
-      name: form.name,
-      email: form.email,
-      password: form.password,
-      roleLabel: form.roleLabel,
-      department: form.department,
-      permissions: form.permissions,
-      status: form.status,
-      linkedStudentId,
-      linkedTeacherId,
-    })
-    users.value = getAllUsers()
-    showNotification(`Created ${form.roleLabel} account for ${form.name} and synced with directory.`)
+    modalOpen.value = false
+    showNotification(editingUser.value ? `Account updated for ${form.name}.` : `Account created for ${form.name}.`)
+    await loadUsers()
+  } catch (error) {
+    const validation = error.response?.data?.errors
+    const message = validation ? Object.values(validation).flat().join(' ') : error.response?.data?.message
+    showNotification(message || 'The account could not be saved.')
   }
-  modalOpen.value = false
 }
 
 async function handleDeleteUser(user) {
@@ -413,36 +322,25 @@ async function handleDeleteUser(user) {
   }
   if (!window.confirm(`Permanently delete user account "${user.name}" (${user.email})?`)) return
 
-  // Also remove linked Student or Teacher record so directories stay synchronized
   try {
-    if (user.linkedStudentId) {
-      await deleteStudent(user.linkedStudentId)
-    } else if (user.linkedTeacherId) {
-      await deleteTeacher(user.linkedTeacherId)
-    }
-  } catch {
-    // ignore if already removed in backend
-  }
-
-  deleteUserAccount(user.id)
-  users.value = getAllUsers()
-  if (viewingUser.value?.id === user.id) {
-    viewModalOpen.value = false
-  }
-  showNotification(`Deleted user account for ${user.name}.`)
-}
-
-function handleToggleStatus(user) {
-  const updated = toggleUserAccountStatus(user.id)
-  if (updated) {
-    loadUsers()
-    if (viewingUser.value?.id === user.id) {
-      viewingUser.value = updated
-    }
-    showNotification(`Account status for ${user.name} changed to ${updated.status}.`)
+    await deleteAdminUser(user.id)
+    if (viewingUser.value?.id === user.id) viewModalOpen.value = false
+    await loadUsers()
+    showNotification(`Deleted user account for ${user.name}.`)
+  } catch (error) {
+    showNotification(error.response?.data?.message || 'The account could not be deleted.')
   }
 }
 
+async function handleToggleStatus(user) {
+  try {
+    await toggleAdminUserStatus(user.id)
+    await loadUsers()
+    showNotification(`Account status for ${user.name} updated.`)
+  } catch (error) {
+    showNotification(error.response?.data?.message || 'The account status could not be changed.')
+  }
+}
 // Permission Matrix Handlers
 function handlePermissionToggle(role, key) {
   const newState = togglePermission(role, key)
@@ -455,8 +353,9 @@ function setAllRolePermissions(role, state) {
   const group = permissions.value[role]
   if (!group) return
   Object.keys(group).forEach((key) => {
-    setPermission(role, key, state)
+    group[key].enabled = state
   })
+  saveRolePermissions(permissions.value)
   permissions.value = getRolePermissions()
   const roleName = role === 'teacher' ? 'Teacher' : 'Student'
   showNotification(`All ${roleName} permissions have been ${state ? 'enabled' : 'disabled'}.`)
@@ -468,13 +367,27 @@ function handleResetPermissions() {
   showNotification('Role permissions reset to institutional defaults.')
 }
 
-function handleSaveAllPermissions() {
-  saveRolePermissions(permissions.value)
-  showNotification('Permission policy saved and enforced across the entire system.')
+async function handleSaveAllPermissions() {
+  try {
+    const savedPolicy = await updateRolePermissions(permissions.value)
+    permissions.value = applyServerRolePermissions(savedPolicy)
+    showNotification('Role permissions saved and enforced by the server.')
+  } catch (error) {
+    showNotification(error.response?.data?.message || 'The server could not save this permission policy.')
+  }
+}
+
+async function loadServerRolePermissions() {
+  try {
+    permissions.value = applyServerRolePermissions(await fetchRolePermissions())
+  } catch (error) {
+    showNotification(error.response?.data?.message || 'Could not load role permissions from the server.')
+  }
 }
 
 onMounted(() => {
   loadUsers()
+  loadServerRolePermissions()
   refreshSecurityData()
   permissions.value = getRolePermissions()
   activeUser.value = getCurrentUser()
@@ -495,12 +408,12 @@ onUnmounted(() => {
           <span class="eyebrow">ACCESS GOVERNANCE & AUTHENTICATION</span>
           <span class="rbac-live-pill">
             <span class="live-dot"></span>
-            RBAC Enforced
+            Server-enforced access policy
           </span>
         </div>
         <h1>Users & Role Permissions</h1>
         <p class="page-description">
-          Assign, edit, view, or delete Student, Teacher, and Admin login credentials and configure role-based feature access.
+          Manage server-backed accounts. Passwords are hashed by the backend and never shown after creation.
         </p>
       </div>
 
@@ -522,7 +435,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="primary-button"
-            title="Apply and enforce permission matrix"
+            title="Save frontend display preferences"
             @click="handleSaveAllPermissions"
           >
             <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -530,7 +443,7 @@ onUnmounted(() => {
               <polyline points="17 21 17 13 7 13 7 21"/>
               <polyline points="7 3 7 8 15 8"/>
             </svg>
-            <span>Save Permissions</span>
+            <span>Save Display Preferences</span>
           </button>
         </template>
 
@@ -760,25 +673,6 @@ onUnmounted(() => {
           </div>
 
           <div class="toolbar-right-group">
-            <!-- Global Password Reveal Toggle -->
-            <button
-              type="button"
-              class="reveal-all-btn"
-              :class="{ active: showAllPasswords }"
-              @click="showAllPasswords = !showAllPasswords"
-              :title="showAllPasswords ? 'Mask all user passwords' : 'Reveal all user passwords'"
-            >
-              <svg v-if="!showAllPasswords" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                <circle cx="12" cy="12" r="3"/>
-              </svg>
-              <svg v-else xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
-                <line x1="1" y1="1" x2="23" y2="23"/>
-              </svg>
-              <span>{{ showAllPasswords ? 'Hide Passwords' : 'Show Passwords' }}</span>
-            </button>
-
             <div class="toolbar-search">
               <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="11" cy="11" r="8"/>
@@ -800,7 +694,7 @@ onUnmounted(() => {
                 <th>USER NAME & EMAIL</th>
                 <th>ROLE</th>
                 <th>ASSIGNED CLASS / DEPT</th>
-                <th>SYSTEM PASSWORD</th>
+                <th>PASSWORD</th>
                 <th>STATUS</th>
                 <th style="text-align: right;">ACTIONS</th>
               </tr>
@@ -834,38 +728,11 @@ onUnmounted(() => {
                 <td>
                   <span class="assignment-pill">{{ user.department }}</span>
                 </td>
-                <td>
-                  <div class="password-cell-box">
-                    <code class="password-code" :class="{ 'is-revealed': isPasswordVisible(user.id) }">
-                      {{ isPasswordVisible(user.id) ? user.password : '••••••••' }}
-                    </code>
-                    <button
-                      type="button"
-                      class="icon-micro-btn"
-                      :title="isPasswordVisible(user.id) ? 'Hide password' : 'View password'"
-                      @click="toggleRowPassword(user.id)"
-                    >
-                      <svg v-if="!isPasswordVisible(user.id)" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                        <circle cx="12" cy="12" r="3"/>
-                      </svg>
-                      <svg v-else xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
-                        <line x1="1" y1="1" x2="23" y2="23"/>
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      class="icon-micro-btn"
-                      title="Copy email & password"
-                      @click="copyCredentials(user)"
-                    >
-                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                      </svg>
-                    </button>
-                  </div>
+                                <td>
+                  <span class="password-code">Password is hidden</span>
+                  <button type="button" class="icon-micro-btn" title="Copy account details" @click="copyCredentials(user)">
+                    Copy details
+                  </button>
                 </td>
                 <td>
                   <div class="status-cell-stack">
@@ -931,6 +798,7 @@ onUnmounted(() => {
     <!-- TAB 2: FEATURE PERMISSIONS CONTROL MATRIX                    -->
     <!-- ============================================================ -->
     <div v-else-if="activeMainTab === 'permissions'" class="permissions-matrix-grid">
+      <p class="permission-notice">Laravel enforces these settings for teacher student-roster, class, and attendance access, and for teacher or student curriculum access. Student attendance is limited to records linked to the signed-in student's email. Gradebook and report-export APIs are not implemented yet; account administration stays admin-only.</p>
       <!-- TEACHER PERMISSIONS CARD -->
       <article class="matrix-card teacher-card">
         <div class="matrix-accent-bar accent-teacher"></div>
@@ -1068,6 +936,7 @@ onUnmounted(() => {
     <!-- TAB 3: LOGIN SECURITY ALERTS & BLOCKED EMAILS                -->
     <!-- ============================================================ -->
     <div v-else-if="activeMainTab === 'security'" class="security-center-wrap">
+      <p class="permission-notice">This browser alert history is not the server audit log. Login attempts are limited by the backend and are not recorded in this local panel.</p>
       <!-- Security Summary KPIs -->
       <div class="summary-kpi-grid">
         <article class="summary-card">
@@ -1321,21 +1190,9 @@ onUnmounted(() => {
               </div>
             </div>
 
-            <div class="cred-field-row">
-              <div>
-                <span class="cred-label">Account Password</span>
-                <code class="cred-code password-highlight">
-                  {{ viewShowPassword ? viewingUser.password : '••••••••••••' }}
-                </code>
-              </div>
-              <div class="cred-inline-actions">
-                <button type="button" class="mini-pill-btn" @click="viewShowPassword = !viewShowPassword">
-                  {{ viewShowPassword ? 'Hide' : 'Show' }}
-                </button>
-                <button type="button" class="mini-pill-btn primary-mini" @click="copyCredentials(viewingUser)">
-                  Copy Login
-                </button>
-              </div>
+                        <div class="cred-field-row">
+              <span class="cred-label">Password</span>
+              <span class="cred-code">Passwords are stored as hashes and cannot be viewed.</span>
             </div>
           </div>
 
@@ -1434,8 +1291,10 @@ onUnmounted(() => {
               <input
                 v-model="form.password"
                 :type="formShowPassword ? 'text' : 'password'"
-                required
-                placeholder="Assign login password"
+                :required="!editingUser"
+                minlength="12"
+                maxlength="64"
+                placeholder="At least 12 characters; leave blank to keep current password"
               />
               <button
                 type="button"
@@ -1455,41 +1314,6 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="form-grid-2">
-            <label>
-              {{ form.roleLabel === 'Student' ? 'Assign Class Section' : 'Assign Department / Homeroom' }}
-              <input
-                v-model="form.department"
-                :list="form.roleLabel === 'Student' ? 'class-presets' : 'dept-presets'"
-                :placeholder="form.roleLabel === 'Student' ? 'e.g. Grade 10 - A' : 'e.g. Mathematics Dept.'"
-                required
-              />
-              <datalist id="class-presets">
-                <option v-for="c in classPresets" :key="c" :value="c" />
-              </datalist>
-              <datalist id="dept-presets">
-                <option v-for="d in departmentPresets" :key="d" :value="d" />
-              </datalist>
-            </label>
-
-            <label>
-              Account Status
-              <select v-model="form.status">
-                <option value="Active">Active (Can Sign In)</option>
-                <option value="Suspended">Suspended (Blocked)</option>
-              </select>
-            </label>
-          </div>
-
-          <label>
-            Permission Tier
-            <select v-model="form.permissions">
-              <option value="Student Permissions Matrix">Student Permissions Matrix</option>
-              <option value="Faculty Permissions Matrix">Faculty Permissions Matrix</option>
-              <option value="Full System Control (Unrestricted)">Full System Control (Unrestricted)</option>
-              <option value="Enrollment & Reports">Enrollment & Reports</option>
-            </select>
-          </label>
 
           <footer class="modal-actions">
             <button class="secondary-button" type="button" @click="modalOpen = false">Cancel</button>
@@ -2976,5 +2800,15 @@ input:checked + .pro-slider::before { transform: translateX(20px); }
   margin: 0;
   font-size: 12.5px;
   color: #64748b;
+}
+
+.permission-notice {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 13px;
 }
 </style>
